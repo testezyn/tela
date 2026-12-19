@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Espelhers</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23000'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' font-weight='700' fill='%238b5cf6'%3EE%3C/text%3E%3C/svg%3E">
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+<style>
+:root {
+  --bg: #000000;
+  --surface: #0a0a0c;
+  --surface-2: #141418;
+  --border: #2a2a32;
+  --text: #ffffff;
+  --muted: #8a8a96;
+  --accent: #8b5cf6;
+  --accent-bright: #a78bfa;
+  --accent-dim: #6d28d9;
+  --red: #ef4444;
+  --green: #22c55e;
+  --focus-ring: 0 0 0 3px rgba(139, 92, 246, 0.7), 0 0 24px rgba(139, 92, 246, 0.35);
+  --radius: 16px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  touch-action: manipulation;
+}
+
+button, input {
+  font: inherit;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button { cursor: pointer; }
+
+/* Focus visible for TV remote / keyboard navigation */
+:focus { outline: none; }
+:focus-visible {
+  box-shadow: var(--focus-ring) !important;
+}
+
+.app {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* ── Screens ── */
+.screen {
+  display: none;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  min-height: 0;
+}
+.screen.active { display: flex; }
+
+/* ── Home / Lobby ── */
+.logo {
+  font-size: clamp(42px, 10vw, 64px);
+  font-weight: 700;
+  letter-spacing: -1.5px;
+  margin-bottom: 8px;
+  user-select: none;
+}
+.logo .hers { color: var(--accent); }
+
+.tagline {
+  color: var(--muted);
+  font-size: 15px;
+  margin-bottom: 48px;
+  text-align: center;
+}
+
+.role-cards {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 560px;
+  width: 100%;
+}
+
+.role-card {
+  flex: 1;
+  min-width: 200px;
+  max-width: 260px;
+  padding: 28px 24px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  text-align: center;
+  transition: border-color .15s, background .15s, transform .12s;
+  cursor: pointer;
+}
+.role-card:hover,
+.role-card:focus-visible {
+  border-color: var(--accent);
+  background: #1a1228;
+  transform: scale(1.02);
+}
+.role-card .icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 16px;
+  border-radius: 14px;
+  background: rgba(139, 92, 246, 0.15);
+  display: grid;
+  place-items: center;
+  color: var(--accent-bright);
+}
+.role-card .icon svg { width: 28px; height: 28px; }
+.role-card h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.role-card p {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* ── TV / Receiver screen ── */
+.tv-screen {
+  background: #000;
+}
+.tv-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  width: 100%;
+  max-width: 480px;
+}
+.tv-logo {
+  font-size: clamp(36px, 8vw, 52px);
+  font-weight: 700;
+  letter-spacing: -1px;
+}
+.tv-logo .hers { color: var(--accent); }
+
+.code-box {
+  width: 100%;
+  padding: 22px 32px;
+  border-radius: 999px;
+  border: 2px solid var(--accent);
+  background: transparent;
+  text-align: center;
+  font-size: clamp(28px, 7vw, 40px);
+  font-weight: 700;
+  letter-spacing: 3px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  user-select: all;
+}
+
+.tv-hint {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  line-height: 1.5;
+  max-width: 360px;
+}
+
+.tv-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.tv-status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.tv-status.connected .dot {
+  background: var(--green);
+  animation: none;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+
+.tv-actions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.btn {
+  height: 52px;
+  min-width: 140px;
+  padding: 0 28px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  transition: transform .12s, filter .12s, background .12s, border-color .12s;
+  border: 2px solid transparent;
+}
+.btn:active { transform: scale(0.96); }
+.btn:focus-visible { transform: scale(1.03); }
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 24px rgba(139, 92, 246, 0.4);
+}
+.btn-primary:hover,
+.btn-primary:focus-visible {
+  filter: brightness(1.12);
+  background: var(--accent-bright);
+}
+
+.btn-ghost {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+.btn-ghost:hover,
+.btn-ghost:focus-visible {
+  border-color: var(--accent);
+  background: #1a1228;
+}
+
+.btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+
+/* ── Phone / Sender screen ── */
+.phone-screen .tv-content { max-width: 400px; }
+
+.input-code {
+  width: 100%;
+  height: 64px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 2px solid var(--border);
+  background: var(--surface-2);
+  text-align: center;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: #fff;
+  transition: border-color .15s, box-shadow .15s;
+}
+.input-code:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.35);
+}
+.input-code::placeholder {
+  color: #4a4a55;
+  letter-spacing: 2px;
+  font-weight: 500;
+}
+
+/* ── Viewer (receiving stream) ── */
+.viewer {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  display: none;
+  flex-direction: column;
+  z-index: 50;
+}
+.viewer.active { display: flex; }
+
+.viewer video {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.viewer-bar {
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 0 20px;
+  background: linear-gradient(transparent, rgba(0,0,0,.85));
+  opacity: 0;
+  transition: opacity .25s;
+  z-index: 10;
+}
+.viewer:hover .viewer-bar,
+.viewer.show-bar .viewer-bar,
+.viewer:focus-within .viewer-bar {
+  opacity: 1;
+}
+
+.viewer-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(30, 30, 36, 0.9);
+  border: 2px solid rgba(255,255,255,.12);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  transition: transform .12s, background .12s, border-color .12s;
+}
+.viewer-btn:hover,
+.viewer-btn:focus-visible {
+  background: rgba(139, 92, 246, 0.35);
+  border-color: var(--accent);
+  transform: scale(1.08);
+}
+.viewer-btn svg { width: 22px; height: 22px; }
+
+.viewer-label {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(0,0,0,.7);
+  border: 1px solid rgba(255,255,255,.1);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 10;
+}
+.viewer-label .live-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px var(--green);
+}
+
+/* ── Sharing (phone sending) ── */
+.sharing-screen {
+  background: #000;
+}
+.sharing-info {
+  text-align: center;
+  max-width: 360px;
+}
+.sharing-info h2 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+.sharing-info p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 32px;
+}
+.sharing-pulse {
+  width: 80px;
+  height: 80px;
+  margin: 0 auto 28px;
+  border-radius: 50%;
+  background: rgba(139, 92, 246, 0.15);
+  border: 2px solid var(--accent);
+  display: grid;
+  place-items: center;
+  animation: sharePulse 2s ease-in-out infinite;
+}
+.sharing-pulse svg {
+  width: 36px;
+  height: 36px;
+  color: var(--accent-bright);
+}
+@keyframes sharePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.4); }
+  50% { box-shadow: 0 0 0 18px rgba(139, 92, 246, 0); }
+}
+
+/* ── Toast ── */
+.toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%) translateY(12px);
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: .2s;
+  z-index: 200;
+  white-space: nowrap;
+  max-width: 90vw;
+  text-align: center;
+}
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ── Fullscreen helpers ── */
+.fs-hint {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+/* TV-friendly: large hit areas, no tiny targets */
+@media (min-width: 900px) {
+  .role-card { min-height: 180px; }
+  .btn { height: 56px; font-size: 17px; }
+}
+
+/* Hide cursor on TV after idle (optional polish) */
+body.tv-mode {
+  cursor: none;
+}
+body.tv-mode .viewer-bar,
+body.tv-mode .role-card,
+body.tv-mode .btn {
+  cursor: none;
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- HOME -->
+  <div class="screen active" id="homeScreen" data-screen="home">
+    <div class="logo">Espel<span class="hers">hers</span></div>
+    <p class="tagline">Espelhe a tela do celular na TV ou no PC</p>
+    <div class="role-cards">
+      <button class="role-card" id="btnTv" tabindex="0" data-nav>
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="7" width="20" height="15" rx="2"/><path d="M17 2l-5 5-5-5"/>
+          </svg>
+        </div>
+        <h3>Sou a TV / PC</h3>
+        <p>Mostre o código e receba a tela do celular</p>
+      </button>
+      <button class="role-card" id="btnPhone" tabindex="0" data-nav>
+        <div class="icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>
+          </svg>
+        </div>
+        <h3>Sou o Celular</h3>
+        <p>Digite o código e compartilhe sua tela</p>
+      </button>
+    </div>
+  </div>
+
+  <!-- TV / RECEIVER -->
+  <div class="screen tv-screen" id="tvScreen" data-screen="tv">
+    <div class="tv-content">
+      <div class="tv-logo">Espel<span class="hers">hers</span></div>
+      <div class="code-box" id="roomCode" aria-live="polite">----</div>
+      <p class="tv-hint">Abra o Espelhers no celular e digite este código para espelhar a tela</p>
+      <div class="tv-status" id="tvStatus">
+        <span class="dot"></span>
+        <span id="tvStatusText">Aguardando conexão…</span>
+      </div>
+      <div class="tv-actions">
+        <button class="btn btn-ghost" id="btnCopyCode" tabindex="0" data-nav>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+          Copiar
+        </button>
+        <button class="btn btn-ghost" id="btnNewCode" tabindex="0" data-nav>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0114.1-3.4L23 10M1 14l5.4 4.4A9 9 0 0020.5 15"/></svg>
+          Novo código
+        </button>
+        <button class="btn btn-ghost" id="btnBackHome" tabindex="0" data-nav>
+          Voltar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHONE / SENDER -->
+  <div class="screen" id="phoneScreen" data-screen="phone">
+    <div class="tv-content">
+      <div class="tv-logo">Espel<span class="hers">hers</span></div>
+      <p class="tv-hint" style="margin-bottom:8px">Digite o código que aparece na TV</p>
+      <input class="input-code" id="joinInput" type="text" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" inputmode="text" tabindex="0" data-nav>
+      <div class="tv-actions" style="margin-top:24px; width:100%">
+        <button class="btn btn-primary" id="btnJoin" tabindex="0" data-nav style="flex:1; min-width:180px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
+          Entrar na Sala
+        </button>
+      </div>
+      <div class="tv-actions" style="margin-top:8px">
+        <button class="btn btn-ghost" id="btnBackPhone" tabindex="0" data-nav>Voltar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHARING (phone is sending) -->
+  <div class="screen sharing-screen" id="sharingScreen" data-screen="sharing">
+    <div class="sharing-info">
+      <div class="sharing-pulse">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+      </div>
+      <h2>Transmitindo tela</h2>
+      <p>Sua tela está sendo espelhada na TV. Mantenha esta página aberta.</p>
+      <button class="btn btn-primary" id="btnStopShare" tabindex="0" data-nav style="background:var(--red); box-shadow:0 4px 24px rgba(239,68,68,.35)">
+        Parar transmissão
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- Viewer overlay (TV receives stream) -->
+<div class="viewer" id="viewer" tabindex="-1">
+  <div class="viewer-label">
+    <span class="live-dot"></span>
+    <span id="viewerName">Celular</span>
+  </div>
+  <video id="remoteVideo" autoplay playsinline></video>
+  <div class="viewer-bar">
+    <button class="viewer-btn" id="btnFullscreen" tabindex="0" title="Tela cheia" data-nav>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/></svg>
+    </button>
+    <button class="viewer-btn" id="btnMute" tabindex="0" title="Mudo" data-nav>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="muteIcon"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/></svg>
+    </button>
+    <button class="viewer-btn" id="btnDisconnect" tabindex="0" title="Desconectar" data-nav>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ── Helpers ──
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+  function toast(msg, ms = 2200) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove("show"), ms);
+  }
+
+  function makeCode() {
+    const c = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let s = "";
+    for (let i = 0; i < 8; i++) s += c[Math.floor(Math.random() * c.length)];
+    return s.slice(0, 4) + "-" + s.slice(4);
+  }
+
+  function showScreen(id) {
+    $$(".screen").forEach(s => s.classList.remove("active"));
+    const scr = document.getElementById(id);
+    if (scr) {
+      scr.classList.add("active");
+      // Focus first navigable element for TV remote
+      setTimeout(() => {
+        const first = scr.querySelector("[data-nav]");
+        if (first) first.focus();
+      }, 80);
+    }
+  }
+
+  // ── State ──
+  let peer = null;
+  let roomCode = makeCode();
+  let isHost = false;
+  let localStream = null;
+  let remoteStream = null;
+  let hostConn = null;
+  let guestConn = null;
+  let activeCall = null;
+  let muted = false;
+
+  // ── Spatial / TV remote navigation ──
+  // Arrow keys move focus between [data-nav] elements; Enter activates
+  function getNavElements(root) {
+    const scope = root || document.querySelector(".screen.active") || document;
+    return $$( "[data-nav]", scope).filter(el => {
+      if (el.disabled) return false;
+      const style = getComputedStyle(el);
+      return style.display !== "none" && style.visibility !== "hidden";
+    });
+  }
+
+  function focusNearest(from, direction) {
+    const items = getNavElements(
+      document.getElementById("viewer").classList.contains("active")
+        ? document.getElementById("viewer")
+        : null
+    );
+    if (!items.length) return;
+
+    const current = document.activeElement;
+    let idx = items.indexOf(current);
+    if (idx < 0) {
+      items[0].focus();
+      return;
+    }
+
+    const rects = items.map(el => el.getBoundingClientRect());
+    const cur = rects[idx];
+    const cx = cur.left + cur.width / 2;
+    const cy = cur.top + cur.height / 2;
+
+    let best = -1;
+    let bestScore = Infinity;
+
+    items.forEach((el, i) => {
+      if (i === idx) return;
+      const r = rects[i];
+      const ex = r.left + r.width / 2;
+      const ey = r.top + r.height / 2;
+      const dx = ex - cx;
+      const dy = ey - cy;
+
+      let ok = false;
+      if (direction === "ArrowRight" && dx > 8) ok = true;
+      if (direction === "ArrowLeft" && dx < -8) ok = true;
+      if (direction === "ArrowDown" && dy > 8) ok = true;
+      if (direction === "ArrowUp" && dy < -8) ok = true;
+      if (!ok) return;
+
+      // Prefer aligned axis + closer distance
+      const primary = direction === "ArrowLeft" || direction === "ArrowRight" ? Math.abs(dx) : Math.abs(dy);
+      const secondary = direction === "ArrowLeft" || direction === "ArrowRight" ? Math.abs(dy) : Math.abs(dx);
+      const score = primary + secondary * 2.5;
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    });
+
+    if (best >= 0) items[best].focus();
+  }
+
+  document.addEventListener("keydown", e => {
+    const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+    if (keys.includes(e.key)) {
+      // Don't hijack when typing in input
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+      e.preventDefault();
+      focusNearest(e.target, e.key);
+      return;
+    }
+
+    // Enter / Space activates focused button-like control
+    if ((e.key === "Enter" || e.key === " ") && document.activeElement?.hasAttribute("data-nav")) {
+      const el = document.activeElement;
+      if (el.tagName === "INPUT") return; // let form handle
+      e.preventDefault();
+      el.click();
+    }
+
+    // Escape: back / stop
+    if (e.key === "Escape") {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+        return;
+      }
+      if ($("#viewer").classList.contains("active")) {
+        disconnectViewer();
+        return;
+      }
+      if ($("#sharingScreen").classList.contains("active")) {
+        stopShare();
+        return;
+      }
+      if (!$("#homeScreen").classList.contains("active")) {
+        cleanupPeer();
+        showScreen("homeScreen");
+      }
+    }
+
+    // F key = fullscreen when viewing
+    if ((e.key === "f" || e.key === "F") && $("#viewer").classList.contains("active")) {
+      toggleFullscreen();
+    }
+  });
+
+  // Show viewer bar briefly on any key when viewing
+  let barTimer = null;
+  document.addEventListener("keydown", () => {
+    if (!$("#viewer").classList.contains("active")) return;
+    $("#viewer").classList.add("show-bar");
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => $("#viewer").classList.remove("show-bar"), 3500);
+  });
+
+  // ── Peer / WebRTC ──
+  function cleanupPeer() {
+    try { if (activeCall) activeCall.close(); } catch {}
+    try { if (hostConn) hostConn.close(); } catch {}
+    try { if (guestConn) guestConn.close(); } catch {}
+    try { if (peer) peer.destroy(); } catch {}
+    if (localStream) {
+      localStream.getTracks().forEach(t => t.stop());
+      localStream = null;
+    }
+    peer = null;
+    hostConn = null;
+    guestConn = null;
+    activeCall = null;
+    remoteStream = null;
+    $("#remoteVideo").srcObject = null;
+    $("#viewer").classList.remove("active");
+  }
+
+  function initAsHost() {
+    cleanupPeer();
+    isHost = true;
+    roomCode = makeCode();
+    $("#roomCode").textContent = roomCode;
+    $("#tvStatus").classList.remove("connected");
+    $("#tvStatusText").textContent = "Aguardando conexão…";
+    showScreen("tvScreen");
+
+    peer = new Peer("es-" + roomCode.replace("-", ""), {
+      debug: 0
+    });
+
+    peer.on("open", () => {
+      toast("Sala pronta");
+    });
+
+    peer.on("error", err => {
+      if (err.type === "unavailable-id") {
+        // Collision — generate new code
+        roomCode = makeCode();
+        $("#roomCode").textContent = roomCode;
+        setTimeout(() => initAsHost(), 300);
+      } else {
+        console.warn(err);
+      }
+    });
+
+    peer.on("connection", conn => {
+      guestConn = conn;
+      conn.on("open", () => {
+        $("#tvStatus").classList.add("connected");
+        $("#tvStatusText").textContent = "Celular conectado — aguardando tela…";
+        toast("Dispositivo conectado");
+        conn.send({ type: "ready" });
+      });
+      conn.on("data", d => {
+        if (d?.type === "name") {
+          $("#viewerName").textContent = d.name || "Celular";
+        }
+      });
+      conn.on("close", () => {
+        disconnectViewer();
+        $("#tvStatus").classList.remove("connected");
+        $("#tvStatusText").textContent = "Aguardando conexão…";
+        toast("Desconectado");
+      });
+    });
+
+    peer.on("call", call => {
+      activeCall = call;
+      call.answer();
+      call.on("stream", stream => {
+        remoteStream = stream;
+        const vid = $("#remoteVideo");
+        vid.srcObject = stream;
+        vid.muted = muted;
+        $("#viewer").classList.add("active");
+        $("#tvStatus").classList.add("connected");
+        $("#tvStatusText").textContent = "Espelhando tela";
+        toast("Tela recebida");
+        // Auto-focus fullscreen button for TV remote
+        setTimeout(() => $("#btnFullscreen")?.focus(), 200);
+        // Try autoplay
+        vid.play().catch(() => {});
+      });
+      call.on("close", () => {
+        disconnectViewer();
+      });
+    });
+  }
+
+  function initAsGuest(code) {
+    cleanupPeer();
+    isHost = false;
+    const clean = code.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+    if (clean.length < 8) {
+      toast("Código incompleto");
+      return;
+    }
+    const formatted = clean.slice(0, 4) + "-" + clean.slice(4, 8);
+    roomCode = formatted;
+
+    peer = new Peer({ debug: 0 });
+
+    peer.on("open", () => {
+      hostConn = peer.connect("es-" + clean.slice(0, 8));
+      hostConn.on("open", () => {
+        hostConn.send({ type: "name", name: "Celular" });
+        toast("Conectado à TV");
+        startShare();
+      });
+      hostConn.on("error", () => toast("Não foi possível conectar"));
+      hostConn.on("close", () => {
+        toast("Conexão encerrada");
+        stopShare();
+      });
+    });
+
+    peer.on("error", err => {
+      if (err.type === "peer-unavailable") {
+        toast("Sala não encontrada. Confira o código.");
+        showScreen("phoneScreen");
+      } else {
+        console.warn(err);
+      }
+    });
+  }
+
+  async function startShare() {
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 30, max: 60 },
+          width: { ideal: 1280, max: 1920 },
+          height: { ideal: 720, max: 1080 }
+        },
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        },
+        preferCurrentTab: false,
+        selfBrowserSurface: "exclude",
+        systemAudio: "include"
+      });
+
+      localStream = displayStream;
+      displayStream.getVideoTracks().forEach(t => {
+        t.onended = () => stopShare();
+      });
+
+      // Call the host
+      const hostId = "es-" + roomCode.replace("-", "");
+      activeCall = peer.call(hostId, localStream);
+      if (activeCall) {
+        activeCall.on("close", () => stopShare());
+      }
+
+      showScreen("sharingScreen");
+      toast("Transmitindo");
+    } catch (e) {
+      if (e.name !== "NotAllowedError") toast("Erro ao capturar tela");
+      cleanupPeer();
+      showScreen("phoneScreen");
+    }
+  }
+
+  function stopShare() {
+    if (localStream) {
+      localStream.getTracks().forEach(t => t.stop());
+      localStream = null;
+    }
+    try { if (activeCall) activeCall.close(); } catch {}
+    activeCall = null;
+    cleanupPeer();
+    showScreen("phoneScreen");
+    toast("Transmissão encerrada");
+  }
+
+  function disconnectViewer() {
+    $("#remoteVideo").srcObject = null;
+    $("#viewer").classList.remove("active");
+    remoteStream = null;
+    try { if (activeCall) activeCall.close(); } catch {}
+    activeCall = null;
+    if (isHost) {
+      $("#tvStatus").classList.remove("connected");
+      $("#tvStatusText").textContent = "Aguardando conexão…";
+      showScreen("tvScreen");
+    }
+  }
+
+  function toggleFullscreen() {
+    const viewer = $("#viewer");
+    if (!document.fullscreenElement) {
+      (viewer.requestFullscreen || viewer.webkitRequestFullscreen)?.call(viewer);
+    } else {
+      document.exitFullscreen?.();
+    }
+  }
+
+  // ── UI bindings ──
+  $("#btnTv").onclick = () => {
+    document.body.classList.add("tv-mode");
+    initAsHost();
+  };
+
+  $("#btnPhone").onclick = () => {
+    document.body.classList.remove("tv-mode");
+    showScreen("phoneScreen");
+    setTimeout(() => $("#joinInput").focus(), 100);
+  };
+
+  $("#btnBackHome").onclick = () => {
+    cleanupPeer();
+    document.body.classList.remove("tv-mode");
+    showScreen("homeScreen");
+  };
+
+  $("#btnBackPhone").onclick = () => {
+    cleanupPeer();
+    showScreen("homeScreen");
+  };
+
+  $("#btnNewCode").onclick = () => {
+    initAsHost();
+    toast("Novo código gerado");
+  };
+
+  $("#btnCopyCode").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      toast("Código copiado");
+    } catch {
+      toast(roomCode);
+    }
+  };
+
+  $("#joinInput").addEventListener("input", e => {
+    let v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (v.length > 4) v = v.slice(0, 4) + "-" + v.slice(4, 8);
+    e.target.value = v;
+  });
+
+  $("#joinInput").addEventListener("keydown", e => {
+    if (e.key === "Enter") $("#btnJoin").click();
+  });
+
+  $("#btnJoin").onclick = () => {
+    const code = $("#joinInput").value.trim();
+    if (!code || code.replace("-", "").length < 8) {
+      toast("Digite o código completo");
+      $("#joinInput").focus();
+      return;
+    }
+    initAsGuest(code);
+  };
+
+  $("#btnStopShare").onclick = () => stopShare();
+
+  $("#btnFullscreen").onclick = () => toggleFullscreen();
+
+  $("#btnMute").onclick = () => {
+    muted = !muted;
+    const vid = $("#remoteVideo");
+    vid.muted = muted;
+    const icon = $("#muteIcon");
+    if (muted) {
+      icon.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>';
+      toast("Áudio mudo");
+    } else {
+      icon.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/>';
+      toast("Áudio ligado");
+    }
+  };
+
+  $("#btnDisconnect").onclick = () => {
+    disconnectViewer();
+    toast("Desconectado");
+  };
+
+  // Keep room code fresh on every full page load
+  $("#roomCode").textContent = roomCode;
+
+  // Initial focus for TV remotes that land on home
+  setTimeout(() => $("#btnTv")?.focus(), 150);
+
+  // Hash deep-link: #sala=XXXX-XXXX goes to join
+  const hash = location.hash.match(/sala=([A-Z0-9-]+)/i);
+  if (hash) {
+    showScreen("phoneScreen");
+    $("#joinInput").value = hash[1].toUpperCase();
+    setTimeout(() => $("#btnJoin").focus(), 200);
+  }
+
+  window.addEventListener("beforeunload", () => cleanupPeer());
+})();
+</script>
+</body>
+</html>
