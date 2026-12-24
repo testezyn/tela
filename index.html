@@ -45,14 +45,25 @@ button, input {
   background: none;
   color: inherit;
   -webkit-tap-highlight-color: transparent;
+  pointer-events: auto;
 }
 
-button { cursor: pointer; }
+button, [data-nav], .role-card, .btn, .viewer-btn {
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
 
 /* Focus visible for TV remote / keyboard navigation */
 :focus { outline: none; }
 :focus-visible {
   box-shadow: var(--focus-ring) !important;
+}
+/* Also show focus ring when focused via mouse/remote pointer on TVs */
+button:focus, .role-card:focus, .btn:focus, .viewer-btn:focus, [data-nav]:focus {
+  box-shadow: var(--focus-ring);
 }
 
 .app {
@@ -305,14 +316,15 @@ button { cursor: pointer; }
 .viewer-bar {
   position: absolute;
   left: 0; right: 0; bottom: 0;
-  height: 72px;
+  height: 88px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  padding: 0 20px;
-  background: linear-gradient(transparent, rgba(0,0,0,.85));
+  gap: 20px;
+  padding: 0 20px 12px;
+  background: linear-gradient(transparent, rgba(0,0,0,.9));
   opacity: 0;
+  pointer-events: none;
   transition: opacity .25s;
   z-index: 10;
 }
@@ -320,6 +332,10 @@ button { cursor: pointer; }
 .viewer.show-bar .viewer-bar,
 .viewer:focus-within .viewer-bar {
   opacity: 1;
+  pointer-events: auto;
+}
+.viewer-bar .viewer-btn {
+  pointer-events: auto;
 }
 
 .viewer-btn {
@@ -443,14 +459,17 @@ button { cursor: pointer; }
   .btn { height: 56px; font-size: 17px; }
 }
 
-/* Hide cursor on TV after idle (optional polish) */
-body.tv-mode {
-  cursor: none;
+/* TV mode: keep cursor visible so remote mouse works */
+body.tv-mode,
+body.tv-mode * {
+  cursor: auto;
 }
-body.tv-mode .viewer-bar,
+body.tv-mode button,
 body.tv-mode .role-card,
-body.tv-mode .btn {
-  cursor: none;
+body.tv-mode .btn,
+body.tv-mode .viewer-btn,
+body.tv-mode [data-nav] {
+  cursor: pointer;
 }
 </style>
 </head>
@@ -928,42 +947,81 @@ body.tv-mode .btn {
     }
   }
 
-  // ── UI bindings ──
-  $("#btnTv").onclick = () => {
+  // ── UI bindings (mouse + remote pointer + keyboard) ──
+  // Many TV remotes fire pointerup/mousedown instead of a reliable click.
+  function onActivate(el, handler) {
+    if (!el) return;
+    let last = 0;
+    const run = (e) => {
+      const now = Date.now();
+      if (now - last < 350) return; // debounce double-fire (click + pointerup)
+      last = now;
+      try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} }
+      handler(e);
+    };
+    el.addEventListener("click", run);
+    el.addEventListener("pointerup", (e) => {
+      // Only primary button / touch / pen
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      // Avoid double when browser will also fire click
+      // Still needed on some TVs that never emit click
+      if (e.pointerType === "mouse") {
+        // let click handle mouse when available; fallback below if no click
+        el._pendingPointer = true;
+        setTimeout(() => {
+          if (el._pendingPointer) {
+            el._pendingPointer = false;
+            run(e);
+          }
+        }, 80);
+        return;
+      }
+      run(e);
+    });
+    el.addEventListener("click", () => { el._pendingPointer = false; }, true);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        run(e);
+      }
+    });
+  }
+
+  onActivate($("#btnTv"), () => {
     document.body.classList.add("tv-mode");
     initAsHost();
-  };
+  });
 
-  $("#btnPhone").onclick = () => {
+  onActivate($("#btnPhone"), () => {
     document.body.classList.remove("tv-mode");
     showScreen("phoneScreen");
     setTimeout(() => $("#joinInput").focus(), 100);
-  };
+  });
 
-  $("#btnBackHome").onclick = () => {
+  onActivate($("#btnBackHome"), () => {
     cleanupPeer();
     document.body.classList.remove("tv-mode");
     showScreen("homeScreen");
-  };
+  });
 
-  $("#btnBackPhone").onclick = () => {
+  onActivate($("#btnBackPhone"), () => {
     cleanupPeer();
     showScreen("homeScreen");
-  };
+  });
 
-  $("#btnNewCode").onclick = () => {
+  onActivate($("#btnNewCode"), () => {
     initAsHost();
     toast("Novo código gerado");
-  };
+  });
 
-  $("#btnCopyCode").onclick = async () => {
+  onActivate($("#btnCopyCode"), async () => {
     try {
       await navigator.clipboard.writeText(roomCode);
       toast("Código copiado");
     } catch {
       toast(roomCode);
     }
-  };
+  });
 
   $("#joinInput").addEventListener("input", e => {
     let v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -972,10 +1030,13 @@ body.tv-mode .btn {
   });
 
   $("#joinInput").addEventListener("keydown", e => {
-    if (e.key === "Enter") $("#btnJoin").click();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      $("#btnJoin").click();
+    }
   });
 
-  $("#btnJoin").onclick = () => {
+  onActivate($("#btnJoin"), () => {
     const code = $("#joinInput").value.trim();
     if (!code || code.replace("-", "").length < 8) {
       toast("Digite o código completo");
@@ -983,13 +1044,12 @@ body.tv-mode .btn {
       return;
     }
     initAsGuest(code);
-  };
+  });
 
-  $("#btnStopShare").onclick = () => stopShare();
+  onActivate($("#btnStopShare"), () => stopShare());
+  onActivate($("#btnFullscreen"), () => toggleFullscreen());
 
-  $("#btnFullscreen").onclick = () => toggleFullscreen();
-
-  $("#btnMute").onclick = () => {
+  onActivate($("#btnMute"), () => {
     muted = !muted;
     const vid = $("#remoteVideo");
     vid.muted = muted;
@@ -1001,12 +1061,26 @@ body.tv-mode .btn {
       icon.innerHTML = '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/>';
       toast("Áudio ligado");
     }
-  };
+  });
 
-  $("#btnDisconnect").onclick = () => {
+  onActivate($("#btnDisconnect"), () => {
     disconnectViewer();
     toast("Desconectado");
-  };
+  });
+
+  // Show viewer controls when mouse/pointer moves (TV remote mouse)
+  document.addEventListener("pointermove", () => {
+    if (!$("#viewer").classList.contains("active")) return;
+    $("#viewer").classList.add("show-bar");
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => $("#viewer").classList.remove("show-bar"), 3500);
+  });
+  document.addEventListener("click", () => {
+    if (!$("#viewer").classList.contains("active")) return;
+    $("#viewer").classList.add("show-bar");
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => $("#viewer").classList.remove("show-bar"), 3500);
+  });
 
   // Keep room code fresh on every full page load
   $("#roomCode").textContent = roomCode;
