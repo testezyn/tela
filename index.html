@@ -490,7 +490,7 @@ button:disabled {
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(toast._t);
-    toast._t = setTimeout(function () { t.classList.remove("show"); }, 2200);
+    toast._t = setTimeout(function () { t.classList.remove("show"); }, 2500);
   }
 
   function makeCode() {
@@ -500,6 +500,18 @@ button:disabled {
     return s.slice(0, 4) + "-" + s.slice(4);
   }
 
+  // ID estável e igual no host e no guest
+  function toPeerId(code) {
+    var clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return "espelhers" + clean.slice(0, 8);
+  }
+
+  function formatCode(code) {
+    var clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    if (clean.length <= 4) return clean;
+    return clean.slice(0, 4) + "-" + clean.slice(4);
+  }
+
   function showScreen(id) {
     var screens = document.querySelectorAll(".screen");
     for (var i = 0; i < screens.length; i++) screens[i].classList.remove("active");
@@ -507,14 +519,27 @@ button:disabled {
     if (el) el.classList.add("active");
   }
 
+  var PEER_OPTS = {
+    debug: 1,
+    config: {
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" }
+      ]
+    }
+  };
+
   var peer = null;
   var roomCode = makeCode();
   var isHost = false;
+  var hostReady = false;
   var localStream = null;
   var hostConn = null;
   var guestConn = null;
   var activeCall = null;
   var muted = false;
+  var joinRetries = 0;
 
   function cleanupPeer() {
     try { if (activeCall) activeCall.close(); } catch (e) {}
@@ -529,12 +554,13 @@ button:disabled {
     hostConn = null;
     guestConn = null;
     activeCall = null;
+    hostReady = false;
+    joinRetries = 0;
     $("remoteVideo").srcObject = null;
     $("viewer").classList.remove("active");
   }
 
   function initAsHost() {
-    // Código aparece na hora, antes de qualquer conexão
     roomCode = makeCode();
     $("roomCode").textContent = roomCode;
     $("tvStatus").classList.remove("connected");
@@ -543,6 +569,7 @@ button:disabled {
 
     cleanupPeer();
     isHost = true;
+    hostReady = false;
 
     if (typeof Peer === "undefined") {
       $("tvStatusText").textContent = "Erro: PeerJS não carregou. Recarregue a página.";
@@ -550,32 +577,46 @@ button:disabled {
       return;
     }
 
-    var peerId = "es-" + roomCode.replace("-", "");
-    peer = new Peer(peerId, { debug: 0 });
+    var peerId = toPeerId(roomCode);
+    console.log("[Espelhers] Host peer id:", peerId, "code:", roomCode);
 
-    peer.on("open", function () {
+    peer = new Peer(peerId, PEER_OPTS);
+
+    peer.on("open", function (id) {
+      hostReady = true;
+      console.log("[Espelhers] Host open:", id);
       $("tvStatusText").textContent = "Aguardando conexão…";
       toast("Sala pronta");
     });
 
     peer.on("error", function (err) {
+      console.warn("[Espelhers] Host error:", err && err.type, err);
       if (err && err.type === "unavailable-id") {
-        roomCode = makeCode();
-        $("roomCode").textContent = roomCode;
-        setTimeout(initAsHost, 200);
+        $("tvStatusText").textContent = "Código em uso, gerando outro…";
+        setTimeout(initAsHost, 400);
+      } else if (err && err.type === "network") {
+        $("tvStatusText").textContent = "Sem rede. Verifique a internet.";
+      } else if (err && err.type === "server-error") {
+        $("tvStatusText").textContent = "Servidor ocupado. Tente de novo.";
       } else {
-        $("tvStatusText").textContent = "Erro de conexão. Tente novo código.";
-        console.warn(err);
+        $("tvStatusText").textContent = "Erro de conexão. Toque em Novo código.";
       }
     });
 
+    peer.on("disconnected", function () {
+      console.warn("[Espelhers] Host disconnected, trying reconnect");
+      $("tvStatusText").textContent = "Reconectando…";
+      try { peer.reconnect(); } catch (e) {}
+    });
+
     peer.on("connection", function (conn) {
+      console.log("[Espelhers] Guest data connection from", conn.peer);
       guestConn = conn;
       conn.on("open", function () {
         $("tvStatus").classList.add("connected");
         $("tvStatusText").textContent = "Celular conectado — aguardando tela…";
         toast("Dispositivo conectado");
-        conn.send({ type: "ready" });
+        try { conn.send({ type: "ready", code: roomCode }); } catch (e) {}
       });
       conn.on("data", function (d) {
         if (d && d.type === "name") {
@@ -591,6 +632,7 @@ button:disabled {
     });
 
     peer.on("call", function (call) {
+      console.log("[Espelhers] Incoming call from", call.peer);
       activeCall = call;
       call.answer();
       call.on("stream", function (stream) {
@@ -605,6 +647,90 @@ button:disabled {
       call.on("close", function () {
         disconnectViewer();
       });
+      call.on("error", function (e) {
+        console.warn("[Espelhers] Call error", e);
+        toast("Erro no stream");
+      });
+    });
+  }
+
+  function connectToHost(clean) {
+    var hostId = toPeerId(clean);
+    console.log("[Espelhers] Connecting to host id:", hostId);
+
+    hostConn = peer.connect(hostId, { reliable: true });
+
+    var openTimer = setTimeout(function () {
+      // Se não abriu em 6s, tenta de novo
+      if (hostConn && !hostConn.open) {
+        try { hostConn.close(); } catch (e) {}
+        retryJoin(clean, "Tempo esgotado");
+      }
+    }, 6000);
+
+    hostConn.on("open", function () {
+      clearTimeout(openTimer);
+      joinRetries = 0;
+      console.log("[Espelhers] Connected to host");
+      try { hostConn.send({ type: "name", name: "Celular" }); } catch (e) {}
+      toast("Conectado à TV");
+      startShare();
+    });
+
+    hostConn.on("error", function (err) {
+      clearTimeout(openTimer);
+      console.warn("[Espelhers] Conn error", err);
+      retryJoin(clean, "Falha na conexão");
+    });
+
+    hostConn.on("close", function () {
+      clearTimeout(openTimer);
+      if (localStream) {
+        toast("Conexão encerrada");
+        stopShare();
+      }
+    });
+  }
+
+  function retryJoin(clean, reason) {
+    joinRetries += 1;
+    if (joinRetries > 5) {
+      toast("Sala não encontrada. Confira o código e se a TV está pronta.");
+      cleanupPeer();
+      showScreen("phoneScreen");
+      return;
+    }
+    toast((reason || "Reconectando") + "… tentativa " + joinRetries + "/5");
+    setTimeout(function () {
+      if (!peer || peer.destroyed) {
+        beginGuest(clean);
+        return;
+      }
+      connectToHost(clean);
+    }, 1000 * joinRetries);
+  }
+
+  function beginGuest(clean) {
+    peer = new Peer(PEER_OPTS);
+
+    peer.on("open", function (id) {
+      console.log("[Espelhers] Guest open:", id);
+      connectToHost(clean);
+    });
+
+    peer.on("error", function (err) {
+      console.warn("[Espelhers] Guest error:", err && err.type, err);
+      if (err && err.type === "peer-unavailable") {
+        retryJoin(clean, "Sala ainda não disponível");
+      } else if (err && (err.type === "network" || err.type === "server-error")) {
+        retryJoin(clean, "Erro de rede");
+      } else {
+        toast("Erro: " + ((err && err.type) || "conexão"));
+      }
+    });
+
+    peer.on("disconnected", function () {
+      try { peer.reconnect(); } catch (e) {}
     });
   }
 
@@ -612,44 +738,21 @@ button:disabled {
     cleanupPeer();
     isHost = false;
 
-    var clean = code.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+    var clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (clean.length < 8) {
       toast("Código incompleto");
       return;
     }
-    roomCode = clean.slice(0, 4) + "-" + clean.slice(4, 8);
+    roomCode = formatCode(clean);
+    joinRetries = 0;
 
     if (typeof Peer === "undefined") {
       toast("Erro: PeerJS não carregou");
       return;
     }
 
-    peer = new Peer({ debug: 0 });
-
-    peer.on("open", function () {
-      hostConn = peer.connect("es-" + clean.slice(0, 8));
-      hostConn.on("open", function () {
-        hostConn.send({ type: "name", name: "Celular" });
-        toast("Conectado à TV");
-        startShare();
-      });
-      hostConn.on("error", function () {
-        toast("Não foi possível conectar");
-      });
-      hostConn.on("close", function () {
-        toast("Conexão encerrada");
-        stopShare();
-      });
-    });
-
-    peer.on("error", function (err) {
-      if (err && err.type === "peer-unavailable") {
-        toast("Sala não encontrada. Confira o código.");
-        showScreen("phoneScreen");
-      } else {
-        console.warn(err);
-      }
-    });
+    toast("Conectando…");
+    beginGuest(clean);
   }
 
   function startShare() {
@@ -672,10 +775,17 @@ button:disabled {
         t.onended = function () { stopShare(); };
       });
 
-      var hostId = "es-" + roomCode.replace("-", "");
+      var hostId = toPeerId(roomCode);
+      console.log("[Espelhers] Calling host:", hostId);
       activeCall = peer.call(hostId, localStream);
       if (activeCall) {
         activeCall.on("close", function () { stopShare(); });
+        activeCall.on("error", function (e) {
+          console.warn("[Espelhers] Call error", e);
+          toast("Erro ao enviar tela");
+        });
+      } else {
+        toast("Não foi possível iniciar a chamada");
       }
 
       showScreen("sharingScreen");
@@ -721,7 +831,6 @@ button:disabled {
     }
   }
 
-  // Cliques simples — só mouse
   $("btnTv").onclick = function () { initAsHost(); };
   $("btnPhone").onclick = function () { showScreen("phoneScreen"); };
   $("btnBackHome").onclick = function () { cleanupPeer(); showScreen("homeScreen"); };
@@ -739,9 +848,7 @@ button:disabled {
   };
 
   $("joinInput").oninput = function () {
-    var v = $("joinInput").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (v.length > 4) v = v.slice(0, 4) + "-" + v.slice(4, 8);
-    $("joinInput").value = v;
+    $("joinInput").value = formatCode($("joinInput").value);
   };
 
   $("joinInput").onkeydown = function (e) {
@@ -750,7 +857,7 @@ button:disabled {
 
   $("btnJoin").onclick = function () {
     var code = $("joinInput").value.trim();
-    if (!code || code.replace("-", "").length < 8) {
+    if (!code || code.replace(/-/g, "").length < 8) {
       toast("Digite o código completo");
       return;
     }
@@ -781,6 +888,7 @@ button:disabled {
   $("roomCode").textContent = roomCode;
   window.addEventListener("beforeunload", function () { cleanupPeer(); });
 })();
+</script>
 </script>
 </body>
 </html>
